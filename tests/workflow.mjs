@@ -158,3 +158,20 @@ await test("WhatsApp stays off by default and requires consent", async () => {
     false,
   );
 });
+await test("local OTP gates access, binds the phone and invalidates logged-out sessions", async () => {
+  const { demoGateway } = await import("../demo.mjs");
+  const handle = demoGateway(() => ({ call: async (phone) => phone }));
+  const request = { phone: customer, p: { action: "shops" } };
+  await assert.rejects(handle(request), /log in again/);
+  const verify = (token) =>
+    handle({ phone: customer, p: { action: "verify-demo", token } });
+  await assert.rejects(verify("123455"), /Incorrect demo OTP/);
+  const session = await verify("123456");
+  assert.equal(await handle({ ...request, session }), customer);
+  await assert.rejects(
+    handle({ ...request, phone: owner, session }),
+    /log in again/,
+  );
+  await handle({ ...request, session, p: { action: "logout" } });
+  await assert.rejects(handle({ ...request, session }), /log in again/);
+});

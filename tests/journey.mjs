@@ -1,6 +1,7 @@
-﻿import { chromium } from "playwright";
-import { database } from "../demo.mjs";
+import { chromium } from "playwright";
+import { database, demoGateway } from "../demo.mjs";
 const { db, call } = await database();
+const handle = demoGateway(() => ({ call }));
 const browser = await chromium.launch({
   channel: process.env.BROWSER || "msedge",
 });
@@ -10,23 +11,29 @@ try {
   page.on("pageerror", console.error);
   page.on("dialog", (d) => d.accept());
   await page.route("**/__demo", async (route) => {
-    const { phone, p } = route.request().postDataJSON();
+    const body = route.request().postDataJSON();
     try {
-      await route.fulfill({ json: { data: await call(phone, p) } });
+      await route.fulfill({ json: { data: await handle(body) } });
     } catch (e) {
       await route.fulfill({ json: { error: e.message } });
     }
   });
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).first().click();
+  async function verify() {
+    await page.getByLabel("Demo OTP").fill("123456");
+    await click("Verify");
+  }
   async function change(role) {
     await click("Demo");
     await click(role);
+    if (role !== "Register new customer") await verify();
   }
   async function login() {
     await change("Register new customer");
     await page.locator(".overlay [name=phone]").fill("919999111222");
     await click("Continue locally");
+    await verify();
   }
   async function collect() {
     await change("Salon owner");
@@ -72,6 +79,7 @@ try {
   await click("Get my card");
   await page.locator(".overlay [name=phone]").fill("919999111222");
   await click("Continue locally");
+  await verify();
   await page.locator("[name=name]").fill("Guest");
   await page.locator("[name=ref]").fill("STAMP-A7K29");
   await click("Create membership");

@@ -17,10 +17,12 @@ export type Props = {
   run: (action: string, p?: Row, message?: string) => Promise<any>;
   notify: (message: string) => void;
 };
+export const hosted = import.meta.env.MODE === "pages-demo";
 export const demo =
-  import.meta.env.DEV &&
-  import.meta.env.MODE === "development" &&
-  import.meta.env.VITE_DEMO !== "false";
+  hosted ||
+  (import.meta.env.DEV &&
+    import.meta.env.MODE === "development" &&
+    import.meta.env.VITE_DEMO !== "false");
 export function Logo() {
   return (
     <a className="logo" href={import.meta.env.BASE_URL}>

@@ -1,85 +1,62 @@
-﻿import { PGlite } from "@electric-sql/pglite";
-import { readFileSync } from "node:fs";
-export const admin = "919000000001",
-  owner = "919000000002",
-  customer = "919000000003";
+import { PGlite } from "@electric-sql/pglite";
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
+import { resolve } from "node:path";
+import { initializeDemo } from "./demoData.mjs";
+export { admin, owner, customer } from "./demoData.mjs";
 export async function database(dir) {
-  const db = new PGlite(dir);
-  async function call(phone, p) {
-    if (!/^[1-9]\d{7,14}$/.test(phone)) throw Error("Include country code");
-    const result = await db.transaction(async (tx) => {
-      const {
-        rows: [{ id }],
-      } = await tx.query(
-        "insert into auth.users(phone) values ($1) on conflict(phone) do update set phone=excluded.phone returning id",
-        [phone],
-      );
-      await tx.query("select set_config('app.uid',$1,true)", [id]);
-      return (
-        await tx.query("select public.stampup($1::jsonb) result", [
-          JSON.stringify(p),
-        ])
-      ).rows[0].result;
-    });
-    if (result?.error) throw Error(result.error);
-    return result;
-  }
-  const rpc = readFileSync("supabase/migrations/002_rpc.sql", "utf8").replace(
-    /^\uFEFF/,
-    "",
-  );
-  if (
-    !(await db.query("select to_regnamespace('stamp') ready")).rows[0].ready
-  ) {
-    await db.exec(
-      `create role authenticated;create schema auth;create table auth.users(id uuid primary key default gen_random_uuid(),phone text unique,phone_confirmed_at timestamptz default now());
-create function auth.uid() returns uuid language sql as $$ select current_setting('app.uid')::uuid $$;` +
-        readFileSync("supabase/migrations/001_stampup.sql", "utf8").replace(
-          /^\uFEFF/,
-          "",
-        ),
-    );
-    await db.exec(rpc);
-    await call(admin, { action: "shops" });
-    await db.exec("update stamp.profiles set admin=true");
-    const data = await call(admin, {
-      action: "create",
-      role: "admin",
-      name: "Royal Hair Salon",
-      phone: owner,
-    });
-    const shop = data.shops[0].id;
-    await call(admin, {
-      action: "approve",
-      role: "admin",
-      id: data.owners[0].id,
-    });
-    const member = await call(customer, {
-      shop,
-      action: "register",
-      role: "customer",
-      name: "Nagaraju",
-    });
-    await db.exec(
-      "update stamp.customer_memberships set code='SAL001', ref='STAMP-A7K29';update stamp.businesses set phone='+919000000002',address='Hyderabad, India'",
-    );
-    const base = { role: "owner", shop, member };
-    const service = (await call(owner, { ...base, action: "read" })).services[0]
-      .id;
-    for (let i = 0; i < 3; i++) {
-      const id = crypto.randomUUID();
-      await call(owner, { ...base, id, action: "pay", service, amount: 200 });
-      await call(owner, { ...base, id, action: "direct" });
-      await db.query(
-        "update stamp.transactions set created_at=now()-$1::int*interval '1 day' where id=$2",
-        [(2 - i) * 15, id],
-      );
+  // OneDrive can mark directories read-only, preventing PGlite from opening its lock file.
+  if (process.platform === "win32" && dir && existsSync(dir)) {
+    const folders = [
+      dir,
+      ...readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => resolve(entry.parentPath, entry.name)),
+    ];
+    for (const folder of folders) {
+      const { mode } = statSync(folder);
+      if (!(mode & 0o200)) chmodSync(folder, mode | 0o200);
     }
-  } else await db.exec(rpc);
-  return { db, call };
+  }
+  const db = new PGlite(dir);
+  const sql = (file) =>
+    readFileSync("supabase/migrations/" + file, "utf8").replace(/^\uFEFF/, "");
+  return initializeDemo(db, sql("001_stampup.sql"), sql("002_rpc.sql"));
+}
+export function demoGateway(loadDatabase) {
+  const sessions = new Map();
+  return async ({ phone, p, session }) => {
+    if (typeof phone !== "string" || !/^[1-9]\d{7,14}$/.test(phone))
+      throw Error("Enter a mobile number with country code");
+    if (p.action === "verify-demo") {
+      if (p.token !== "123456") throw Error("Incorrect demo OTP");
+      const id = crypto.randomUUID();
+      sessions.set(id, phone);
+      return id;
+    }
+    if (sessions.get(session) !== phone) throw Error("Please log in again");
+    if (p.action === "logout") return sessions.delete(session);
+    return (await loadDatabase()).call(phone, p);
+  };
 }
 export function demoPlugin() {
-  let ready;
+  // Vite may reload its config without exiting the process. Keep one database handle.
+  const key = Symbol.for("stampup.demo." + resolve(".stamp-demo"));
+  const handle = (globalThis[key] ??= (() => {
+    let ready;
+    return demoGateway(
+      () =>
+        (ready ??= database(".stamp-demo").catch((error) => {
+          ready = undefined;
+          throw error;
+        })),
+    );
+  })());
   return {
     name: "local-demo",
     apply: "serve",
@@ -100,9 +77,7 @@ export function demoPlugin() {
             body += chunk;
             if (body.length > 12000) throw Error("Too large");
           }
-          const { phone, p } = JSON.parse(body);
-          ready ??= database(".stamp-demo");
-          res.end(JSON.stringify({ data: await (await ready).call(phone, p) }));
+          res.end(JSON.stringify({ data: await handle(JSON.parse(body)) }));
         } catch (e) {
           res.end(JSON.stringify({ error: e.message }));
         }

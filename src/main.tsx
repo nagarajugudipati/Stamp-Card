@@ -8,7 +8,7 @@ import {
 } from "react-router-dom";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { X, LogOut } from "lucide-react";
-import { Logo, Form, demo, type Row } from "./shared";
+import { Logo, Form, hosted, demo, type Row } from "./shared";
 import { Landing } from "./Landing";
 import "@fontsource-variable/manrope";
 import "@fontsource/playfair-display/600.css";
@@ -71,26 +71,49 @@ function App() {
       A(false);
     }
   }
-  async function api(p: Row, mobile = phone) {
+  async function api(
+    p: Row,
+    mobile = phone,
+    session = demo ? sessionStorage.demoSession : undefined,
+  ) {
     let res;
-    if (demo)
+    if (import.meta.env.MODE === "pages-demo") {
+      try {
+        res = {
+          data: await (await import("./hosted")).request(mobile, p, session),
+        };
+      } catch (error) {
+        res = { error: error instanceof Error ? error.message : String(error) };
+      }
+    } else if (demo)
       res = await (
         await fetch("/__demo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone: mobile, p }),
+          body: JSON.stringify({ phone: mobile, p, session }),
         })
       ).json();
     else {
       await auth();
       res = await client.rpc("stampup", { p });
     }
+    if (demo && res.error === "Please log in again" && p.action !== "logout") {
+      sessionStorage.removeItem("demoSession");
+      D(undefined);
+      enter(roles[path] ? path : "login");
+      nav("/");
+    }
     if (res.data?.error) throw Error(res.data.error);
     if (res.error) throw Error(res.error.message || res.error);
     return res.data;
   }
-  async function open(role: string, mobile = phone, chosen = shop) {
-    const list = await api({ action: "shops" }, mobile);
+  async function open(
+    role: string,
+    mobile = phone,
+    chosen = shop,
+    session?: string,
+  ) {
+    const list = await api({ action: "shops" }, mobile, session);
     const options = list.filter(
       (v: Row) => v.id && (role !== "owner" || v.owner),
     );
@@ -106,7 +129,30 @@ function App() {
       role === "admin"
         ? ""
         : options.find((i: Row) => i.id === chosen)?.id || options[0].id;
-    const result = await api({ action: "read", shop: b || null, role }, mobile);
+    let result = await api(
+      { action: "read", shop: b || null, role },
+      mobile,
+      session,
+    );
+    if (hosted && role === "customer" && result.register) {
+      await api(
+        {
+          action: "register",
+          shop: b,
+          role,
+          name: "Guest",
+          ref: query.get("ref") || "",
+        },
+        mobile,
+        session,
+      );
+      result = await api({ action: "read", shop: b, role }, mobile, session);
+    }
+    if (demo && session) {
+      if (sessionStorage.demoSession && phone)
+        await api({ action: "logout" }).catch(() => {});
+      sessionStorage.demoSession = session;
+    }
     if (demo) sessionStorage.phone = mobile;
     sessionStorage.shop = b;
     P(mobile);
@@ -120,7 +166,11 @@ function App() {
   useEffect(() => {
     if (path && roles[path] && data?.loaded !== path)
       guarded(async () => {
-        if (demo ? !phone : !(await (await auth()).getSession()).data.session) {
+        if (
+          demo
+            ? !phone || !sessionStorage.demoSession
+            : !(await (await auth()).getSession()).data.session
+        ) {
           set(path);
           nav("/");
           return;
@@ -150,7 +200,15 @@ function App() {
     O("");
   }
   function login(mobile: string, role: string) {
-    guarded(() => open(role, mobile.replace(/\D/g, "")));
+    if (!demo) return;
+    const number = mobile
+      .trim()
+      .replace(/[ ()-]/g, "")
+      .replace(/^\+/, "");
+    if (!/^[1-9]\d{7,14}$/.test(number))
+      return notify("Enter a mobile number with country code");
+    set(role);
+    O(number);
   }
   const role = modal === "signup" ? "customer" : modal;
   const screen =
@@ -190,6 +248,7 @@ function App() {
                 className="plain"
                 onClick={async () => {
                   if (!demo) await (await auth()).signOut();
+                  else await api({ action: "logout" }).catch(() => {});
                   sessionStorage.clear();
                   location.assign(import.meta.env.BASE_URL);
                 }}
@@ -248,7 +307,9 @@ function App() {
             >
               <X />
             </button>
-            <small>STAMPUP {demo ? "· LOCAL DEMO" : ""}</small>
+            <small>
+              STAMPUP {hosted ? "· BROWSER DEMO" : demo ? "· LOCAL DEMO" : ""}
+            </small>
             <h3>
               {modal === "demo"
                 ? "Explore as…"
@@ -274,7 +335,7 @@ function App() {
               ))
             ) : (
               <>
-                {demo && modal !== "signup" && (
+                {demo && !otp && modal !== "signup" && (
                   <button
                     onClick={() =>
                       login(
@@ -286,12 +347,28 @@ function App() {
                     Use demo {roles[role]}
                   </button>
                 )}
+                {demo && otp && (
+                  <p>
+                    Demo mode · +{otp}
+                    <br />
+                    Enter <strong className="gold">123456</strong> to continue.
+                    No SMS will be sent.
+                  </p>
+                )}
                 {otp ? (
                   <Form
-                    fields={{ token: "SMS code" }}
+                    key="otp"
+                    fields={{ token: demo ? "Demo OTP" : "SMS code" }}
                     label="Verify"
                     submit={(p) =>
                       guarded(async () => {
+                        if (demo) {
+                          const session = await api(
+                            { action: "verify-demo", token: p.token },
+                            otp,
+                          );
+                          return open(role, otp, shop, session);
+                        }
                         const { error } = await (
                           await auth()
                         ).verifyOtp({
@@ -310,7 +387,7 @@ function App() {
                     fields={{
                       phone: "Mobile with country code, e.g. +919876543210|tel",
                     }}
-                    label={demo ? "Continue locally" : "Send OTP"}
+                    label={demo && !hosted ? "Continue locally" : "Send OTP"}
                     submit={(p) => {
                       if (demo) return login(p.phone, role);
                       guarded(async () => {
@@ -324,11 +401,19 @@ function App() {
                     }}
                   />
                 )}
-                <p>
-                  {demo
-                    ? "Use a new number to register without SMS."
-                    : "Use your verified mobile to sign in or recover access."}
-                </p>
+                {demo && otp ? (
+                  <button className="plain" onClick={() => O("")}>
+                    Change number
+                  </button>
+                ) : (
+                  <p>
+                    {demo
+                      ? hosted
+                        ? "Demo only. Use a fictional number. Data stays in this browser. No SMS will be sent."
+                        : "Use a new number to register without SMS."
+                      : "Use your verified mobile to sign in or recover access."}
+                  </p>
+                )}
               </>
             )}
             {modal === "demo" && (

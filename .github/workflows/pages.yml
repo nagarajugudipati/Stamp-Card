@@ -1,4 +1,4 @@
-﻿name: Publish StampUp
+name: Publish StampUp
 on:
   push:
     branches: [main]
@@ -22,11 +22,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build static site and dashboard entry points
-        env:
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
-          npm run build -- --base=/Stamp-Card/
+          npm run build -- --mode pages-demo --base=/Stamp-Card/
           for role in customer owner admin; do
             mkdir -p "dist/$role"
             cp dist/index.html "dist/$role/index.html"

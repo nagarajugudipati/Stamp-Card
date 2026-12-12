@@ -1,4 +1,4 @@
-﻿# StampUp
+# StampUp
 
 Every Visit Counts. Mobile-first salon membership, QR visits, referral credit and owner-confirmed rewards. The app records amounts that owners confirm. It does not process card payments, settle refunds or collect subscription fees.
 
@@ -11,15 +11,15 @@ npm ci
 npm run dev
 ~~~
 
-Open http://127.0.0.1:5173 and choose **Try demo**. No credentials, separate database server or SMS subscription needed. Use the loopback address on this computer. Development requests stay on this machine. The local demo deliberately accepts fictional identities without proof, so never expose the dev server to a network or enter real customer information.
+Open http://127.0.0.1:5173 and choose **Get my card** for registration or **Log in → Customer** for a returning member. Enter a fictional mobile number with country code, click **Continue locally**, then verify with **123456**. **Try demo** selects a sample number and uses the same code. No SMS is sent. No credentials, separate database server or SMS subscription needed. Use the loopback address on this computer. Development requests stay on this machine. The shared development code does not prove phone ownership, so never expose the dev server to a network or enter real customer information.
 
-Vite's development middleware runs PostgreSQL via PGlite in .stamp-demo with a simulated auth.users table and auth.uid(). The SQL business logic is shared with production. The browser stores the selected demo identity per tab. Stop Vite and rename .stamp-demo to keep a backup and start fresh. Use only one dev server on that directory at a time.
+Vite's development middleware runs PostgreSQL via PGlite in .stamp-demo with a simulated auth.users table and auth.uid(). The SQL business logic is shared with production. The server checks the code and issues a phone-bound session per tab. Restarting Vite requires signing in again. Memberships and history persist. Stop Vite and rename .stamp-demo to keep a backup and start fresh. Use only one dev server on that directory at a time.
 
 ### Walkthrough
 
 1. Open **Customer** to see Nagaraju, SAL001, at Royal Hair Salon with three badges. Select Refer and copy the referral link or use STAMP-A7K29.
 2. Select **Demo → Register new customer**, enter a fictional number with country code, then a name and the referral code. Remember the number for subsequent logins.
-3. Choose **Demo → Salon owner**, select the new member, and confirm a ₹200 haircut. Copy the payment code. Switch back via **Demo → Register new customer** and enter the same number. Existing members sign in immediately. Choose Scan QR and paste the code within 60 seconds. If it expires, generate a new QR from the original payment. Two tabs also work. Refresh the dashboard to fetch changes from another tab.
+3. Choose **Demo → Salon owner**, select the new member, and confirm a ₹200 haircut. Copy the payment code. Switch back via **Demo → Register new customer** and enter the same number. Enter 123456 to sign in. Choose Scan QR and paste the code within 60 seconds. If it expires, generate a new QR from the original payment. Two tabs also work. Refresh the dashboard to fetch changes from another tab.
 4. Switch to Customer. Nagaraju now has four badges. Record a payment for SAL001 as owner. Choose Collect directly in visit history to use the owner fallback. Redeem free Haircut. Five badges are consumed. Extra badges carry forward.
 5. Check Analytics, then try the platform admin. Register a second shop with a different fictional owner phone, approve it and sign in through Owner login with that number. Reopen the landing page using the logo.
 6. A salon registration link selects the business. In a single-shop demo the membership defaults to the sample salon. The QR on the public landing illustration is a sample. Only an authenticated card identifies a member.
@@ -69,6 +69,10 @@ npm run test:browser
 
 Browser tests use installed Edge by default. The browser suite needs the local demo running on port 5173 and the original sample member. The journey uses an isolated in-memory database behind intercepted RPC requests. In PowerShell set $env:CAMERA='1' before running node tests/journey.mjs to feed the displayed QR through a simulated camera. The production check starts a temporary local preview on 4191. No tests require live SMS. See RELEASE.md for what remains unverified.
 
-## GitHub Pages
+## GitHub Pages demo
 
-[StampUp on GitHub Pages](https://nagarajugudipati.github.io/Stamp-Card/) builds from main through .github/workflows/pages.yml. Pushes run the database tests, build with the repository base path and publish only dist. Store VITE_SUPABASE_PUBLISHABLE_KEY in the repository Actions secrets. This public client key is included in browser code. Never substitute a secret or service role key. The URL is configured in .env.production. Add the Pages URL to the Supabase Auth settings and configure phone authentication before onboarding. GitHub Pages does not apply vercel.json headers.
+[Open the hosted demo](https://nagarajugudipati.github.io/Stamp-Card/). Choose Get my card, enter a fictional mobile number, click Send OTP, then enter 123456. No message is sent. New numbers receive a Guest card immediately. Edit the name under Profile. Switch roles with Demo to try payments and rewards in the same browser.
+
+The Pages workflow uses a separate pages-demo build with a browser-local PGlite database in IndexedDB. The first login loads database assets. Keep one tab open for the demo. Anyone with access to this browser profile can access its demo records. Use fictional information only. Devices and browser profiles do not sync. QR collection and referral credit require the same local dataset. Clearing site data removes it.
+
+Pushes to main test and publish the demo automatically. To test the hosted mode locally, run npm run build -- --mode pages-demo --base=/Stamp-Card/ and then node tests/pages.mjs. The default npm run build uses real Supabase authentication and excludes demo authentication. The Pages workflow requires no Supabase keys. Do not use the demo for real customers.

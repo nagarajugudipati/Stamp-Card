@@ -1,4 +1,4 @@
-﻿import { chromium } from "playwright";
+import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
   channel: process.env.BROWSER || "msedge",
@@ -14,6 +14,10 @@ try {
     });
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).first().click();
+    async function verify() {
+      await p.getByLabel("Demo OTP").fill("123456");
+      await click("Verify");
+    }
     async function check() {
       await p.waitForTimeout(500);
       assert.ok(
@@ -31,10 +35,15 @@ try {
     if (width === 1440) await p.screenshot({ path: "check.jpg" });
     await click("Try demo");
     await click("Customer");
+    await p.getByLabel("Demo OTP").fill("111111");
+    await click("Verify");
+    await p.getByText("Incorrect demo OTP").waitFor();
+    await verify();
     await p.waitForSelector(".workspace .pass");
     await check();
     await click("Demo");
     await click("Salon owner");
+    await verify();
     await p.getByText(/Nagaraju · SAL001/).click();
     await check();
     await click("Analytics");
@@ -44,6 +53,7 @@ try {
     await check();
     await click("Demo");
     await click("Super admin");
+    await verify();
     await p.waitForSelector(".gridbox");
     await check();
     console.log("Passed", width);
