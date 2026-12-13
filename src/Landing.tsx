@@ -1,6 +1,5 @@
-﻿import {
+import {
   ArrowRight,
-  Play,
   ScanLine,
   Gift,
   Users,
@@ -9,7 +8,7 @@
   Store,
   Menu,
 } from "lucide-react";
-import { Logo, Card, demo } from "./shared";
+import { Logo, Card } from "./shared";
 import { useState } from "react";
 export function Landing({ enter }: { enter: (role: string) => void }) {
   const [menu, set] = useState(false);
@@ -64,18 +63,9 @@ export function Landing({ enter }: { enter: (role: string) => void }) {
                 </button>
                 <button
                   className="ghost"
-                  onClick={() =>
-                    demo ? enter("demo") : (location.hash = "how")
-                  }
+                  onClick={() => (location.hash = "how")}
                 >
-                  {demo ? (
-                    <>
-                      <Play />
-                      Try demo
-                    </>
-                  ) : (
-                    "How it works"
-                  )}
+                  How it works
                 </button>
               </div>
               <div className="ownerlink">
@@ -108,7 +98,7 @@ export function Landing({ enter }: { enter: (role: string) => void }) {
                 <p>
                   {
                     [
-                      "Scan the salon QR and verify your mobile number to get your personal card.",
+                      "Scan the salon QR and verify your email to get your personal card.",
                       "Scan your payment QR after each eligible visit. Each haircut earns one gold badge.",
                       "Show your unlocked card to your barber and redeem your free haircut.",
                     ][i]

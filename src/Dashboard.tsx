@@ -52,7 +52,7 @@ function Admin({ data: d, run }: Props) {
           <Form
             fields={{
               name: "Salon name",
-              phone: "Owner mobile with country code|tel",
+              email: "Owner email|email",
             }}
             submit={(p) => run("create", p)}
             label="Register"
@@ -83,7 +83,7 @@ function Admin({ data: d, run }: Props) {
               .filter((v: Row) => v.shop === s.id)
               .map((v: Row) => (
                 <div className="line" key={v.id}>
-                  +{v.phone}
+                  {v.email || v.phone}
                   <button
                     className="ghost"
                     onClick={() => run("approve", { id: v.id })}
@@ -119,7 +119,13 @@ function Customer({ data: d, run, notify }: Props) {
     c = d.members[0],
     s = d.salon,
     r = d.rules;
-  const link = location.origin + import.meta.env.BASE_URL + "?shop=" + s.id + "&ref=" + c.ref;
+  const link =
+    location.origin +
+    import.meta.env.BASE_URL +
+    "?shop=" +
+    s.id +
+    "&ref=" +
+    c.ref;
   const rewards = d.rewards.filter((i: Row) => i.state === "available");
   const days = (t: string) => (Date.now() - Date.parse(t)) / 86400000;
   const messages = d.notes.map(
@@ -293,10 +299,11 @@ function Customer({ data: d, run, notify }: Props) {
       {tab === 4 && (
         <div className="columns">
           <article>
-            <h3>Profile · +{c.phone}</h3>
+            <h3>Profile · {c.email}</h3>
             <Form
               fields={{
                 name: "Full name",
+                phone: "Mobile (optional)|tel|?",
                 dob: "Birthday|date|?",
                 alerts: "In-app alerts|checkbox",
                 marketing: "I agree to marketing messages|checkbox",
@@ -446,7 +453,12 @@ function Settings({ data: d, run }: Props) {
         <article>
           <h3>Registration QR</h3>
           <div className="w-fit p-4" id="shopqr">
-            <QR value={location.origin + import.meta.env.BASE_URL + "?shop=" + s.id} size={180} />
+            <QR
+              value={
+                location.origin + import.meta.env.BASE_URL + "?shop=" + s.id
+              }
+              size={180}
+            />
           </div>
           <Save id="shopqr" />
         </article>
@@ -526,13 +538,13 @@ function Owner(props: Props) {
               )}
               <input
                 aria-label="Search"
-                placeholder="Search name, mobile or ID"
+                placeholder="Search name, email, mobile or ID"
                 value={search}
                 onChange={(e) => Q(e.target.value)}
               />
               {d.members
                 .filter((v: Row) =>
-                  [v.name, v.code, v.phone, v.id]
+                  [v.name, v.code, v.email, v.phone, v.id]
                     .join(" ")
                     .toLowerCase()
                     .includes(search.toLowerCase()),
@@ -552,7 +564,8 @@ function Owner(props: Props) {
                 <Form
                   fields={{
                     name: "Full name",
-                    phone: "Mobile with country code|tel",
+                    email: "Customer email|email",
+                    phone: "Mobile (optional)|tel|?",
                   }}
                   label="Register"
                   submit={(p) => run("invite", p)}
@@ -598,7 +611,7 @@ function Owner(props: Props) {
           ) : (
             <article>
               <small>
-                {c.code} · +{c.phone}
+                {c.code} · {c.email} {c.phone && "+" + c.phone}
               </small>
               <h3>
                 {c.name} · {c.badges}/{d.rules.goal} badges

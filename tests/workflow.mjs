@@ -1,6 +1,6 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { database, admin, owner, customer } from "../demo.mjs";
+import { database, admin, owner, customer } from "./database.mjs";
 const { call, db } = await database();
 const shop = (await call(owner, { action: "shops" }))[0].id;
 const run =
@@ -9,7 +9,7 @@ const run =
     call(phone, { shop, role, action, ...data });
 const o = run(owner, "owner"),
   c = run(customer, "customer"),
-  g = run("919111111111", "customer");
+  g = run("guest@example.test", "customer");
 const initial = await c(),
   member = initial.members[0].id,
   service = initial.services[0].id;
@@ -36,17 +36,19 @@ await test("existing account cannot refer itself or register twice", async () =>
 await test("unauthorized owner & foreign salon", async () => {
   await assert.rejects(run(customer, "owner")());
   const data = await run(admin, "admin")("create", {
-    phone: "919111111112",
+    email: "other@example.test",
     name: "Other",
   });
   const other = data.shops.find((s) => s.id !== shop).id;
   await assert.rejects(o("read", { shop: other }));
-  await assert.rejects(run("919111111112", "owner")("read", { shop: other }));
+  await assert.rejects(
+    run("other@example.test", "owner")("read", { shop: other }),
+  );
   await run(admin, "admin")("approve", {
     id: data.owners.find((i) => i.shop === other).id,
   });
   await assert.rejects(
-    run("919111111112", "owner")("pay", {
+    run("other@example.test", "owner")("pay", {
       shop: other,
       member,
       service,
@@ -139,12 +141,60 @@ await test("ineligible payment, duplicate payment ID and profile consent", async
   assert.equal((await c()).members[0].marketing, true);
   assert.equal((await c()).members[0].badges, 0);
 });
+await test("verified UUID is permanent and contact phone grants no access", async () => {
+  const addr = "another@example.test",
+    person = run(addr, "customer");
+  const existing = (await c()).members[0];
+  const id = await person("register", {
+    name: "Another",
+    phone: existing.phone,
+    account: existing.account,
+    email: owner,
+    admin: true,
+  });
+  const after = (await person()).members[0];
+  assert.notEqual(id, member);
+  assert.equal(after.email, addr);
+  assert.notEqual(after.account, existing.account);
+  await assert.rejects(run(addr, "owner")());
+  await assert.rejects(run(addr, "admin")());
+  await db.query(
+    "update auth.users set email_confirmed_at=null where email=$1",
+    [addr],
+  );
+  await assert.rejects(person(), /Verify email/);
+});
+await test("unverified email cannot claim invited membership", async () => {
+  const email = "invite@example.test";
+  await o("invite", { name: "Invite", email });
+  await db.query(
+    "insert into auth.users(email,email_confirmed_at) values ($1,null)",
+    [email],
+  );
+  const person = run(email, "customer");
+  await assert.rejects(person(), /Verify email/);
+  await db.query(
+    "update auth.users set email_confirmed_at=now() where email=$1",
+    [email],
+  );
+  const before = (await person()).members[0];
+  assert.equal(before.name, "Invite");
+  assert.equal(before.phone, null);
+  await assert.rejects(person("register", { name: "Another" }));
+  await db.query(
+    "update auth.users set email='changed@example.test' where email=$1",
+    [email],
+  );
+  const after = (await run("changed@example.test", "customer")()).members[0];
+  assert.equal(after.id, before.id);
+  assert.equal(after.account, before.account);
+});
 await db.close();
 
 await test("WhatsApp stays off by default and requires consent", async () => {
   const { sendOffer } =
     await import("../supabase/functions/_shared/whatsapp.ts");
-  const member = { phone: customer, marketing: true, active: true };
+  const member = { phone: "919000000003", marketing: true, active: true };
   const mock = () => assert.fail("Unexpected request");
   assert.equal((await sendOffer(member, {}, mock)).sent, false);
   assert.equal(
@@ -157,21 +207,4 @@ await test("WhatsApp stays off by default and requires consent", async () => {
     ).sent,
     false,
   );
-});
-await test("local OTP gates access, binds the phone and invalidates logged-out sessions", async () => {
-  const { demoGateway } = await import("../demo.mjs");
-  const handle = demoGateway(() => ({ call: async (phone) => phone }));
-  const request = { phone: customer, p: { action: "shops" } };
-  await assert.rejects(handle(request), /log in again/);
-  const verify = (token) =>
-    handle({ phone: customer, p: { action: "verify-demo", token } });
-  await assert.rejects(verify("123455"), /Incorrect demo OTP/);
-  const session = await verify("123456");
-  assert.equal(await handle({ ...request, session }), customer);
-  await assert.rejects(
-    handle({ ...request, phone: owner, session }),
-    /log in again/,
-  );
-  await handle({ ...request, session, p: { action: "logout" } });
-  await assert.rejects(handle({ ...request, session }), /log in again/);
 });

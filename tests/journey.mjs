@@ -1,38 +1,17 @@
-import { chromium } from "playwright";
-import { database, demoGateway } from "../demo.mjs";
-const { db, call } = await database();
-const handle = demoGateway(() => ({ call }));
-const browser = await chromium.launch({
-  channel: process.env.BROWSER || "msedge",
-});
+import { harness } from "./authHarness.mjs";
+import { owner, customer } from "./database.mjs";
+const { page, click, verify, enter, logout, close, field, url } =
+  await harness();
+page.on("dialog", (d) => d.accept());
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  page.setDefaultTimeout(6000);
-  page.on("pageerror", console.error);
-  page.on("dialog", (d) => d.accept());
-  await page.route("**/__demo", async (route) => {
-    const body = route.request().postDataJSON();
-    try {
-      await route.fulfill({ json: { data: await handle(body) } });
-    } catch (e) {
-      await route.fulfill({ json: { error: e.message } });
-    }
-  });
-  const click = (name) =>
-    page.getByRole("button", { name, exact: true }).first().click();
-  async function verify() {
-    await page.getByLabel("Demo OTP").fill("123456");
-    await click("Verify");
-  }
   async function change(role) {
-    await click("Demo");
-    await click(role);
-    if (role !== "Register new customer") await verify();
+    await logout();
+    await enter(role === "Customer" ? customer : owner, role);
+    await verify();
   }
   async function login() {
-    await change("Register new customer");
-    await page.locator(".overlay [name=phone]").fill("919999111222");
-    await click("Continue locally");
+    await logout();
+    await enter("guest@example.test");
     await verify();
   }
   async function collect() {
@@ -75,14 +54,14 @@ try {
     }
     await page.waitForSelector(".workspace .pass");
   }
-  await page.goto("http://127.0.0.1:5173/");
+  await page.goto(url);
   await click("Get my card");
-  await page.locator(".overlay [name=phone]").fill("919999111222");
-  await click("Continue locally");
+  await field("name", "Guest");
+  await field("email", "guest@example.test");
+  await field("ref", "STAMP-A7K29");
+  await click("Send OTP");
+  await page.getByLabel("Digit 1").waitFor();
   await verify();
-  await page.locator("[name=name]").fill("Guest");
-  await page.locator("[name=ref]").fill("STAMP-A7K29");
-  await click("Create membership");
   await page.waitForSelector(".workspace .pass");
   await collect();
   await change("Customer");
@@ -95,14 +74,6 @@ try {
   await change("Customer");
   await page.getByText("0 / 5 badges").waitFor();
   console.log("Referral, QR, direct collection, redemption and reset passed");
-} catch (e) {
-  console.log(
-    (await browser.contexts()[0].pages()[0].locator("body").innerText()).slice(
-      -650,
-    ),
-  );
-  throw e;
 } finally {
-  await browser.close();
-  await db.close();
+  await close();
 }

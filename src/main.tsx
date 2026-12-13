@@ -3,187 +3,200 @@ import {
   BrowserRouter,
   Routes,
   Route,
-  useNavigate,
   useLocation,
+  useNavigate,
 } from "react-router-dom";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { X, LogOut } from "lucide-react";
-import { Logo, Form, hosted, demo, type Row } from "./shared";
+import { Logo, Form, type Row } from "./shared";
 import { Landing } from "./Landing";
+import { EmailLogin, memberFields } from "./EmailLogin";
+import { supabase, client, explain, isRole, roles, type Role } from "./auth";
 import "@fontsource-variable/manrope";
 import "@fontsource/playfair-display/600.css";
 import "@fontsource/playfair-display/600-italic.css";
 import "./style.css";
 const Dashboard = lazy(() => import("./Dashboard"));
-let client: any;
-async function auth() {
-  if (
-    !import.meta.env.VITE_SUPABASE_URL ||
-    !import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-  )
-    throw Error("Set Supabase credentials to enable login.");
-  client ??= (await import("@supabase/supabase-js")).createClient(
-    import.meta.env.VITE_SUPABASE_URL,
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-  );
-  return client.auth;
-}
-const roles: Row = {
-  customer: "Customer",
-  owner: "Salon owner",
-  admin: "Super admin",
-};
-const query = new URLSearchParams(location.search);
 const wait = (
   <div className="wrap animate-pulse py-12">
     Loading StampUp…
     <div className="h-60 mt-4 rounded-3xl bg-white/10" />
   </div>
 );
+async function api(p: Row) {
+  const { data, error } = await client().rpc("stampup", { p });
+  if (error) throw error;
+  if (data?.error) throw Error(data.error);
+  return data;
+}
 function App() {
   const nav = useNavigate(),
     path = useLocation().pathname.split("/")[1];
-  const [modal, set] = useState(query.has("shop") ? "signup" : ""),
-    [phone, P] = useState(demo ? sessionStorage.phone || "" : ""),
-    [otp, O] = useState(""),
-    [shops, S] = useState<Row[]>([]),
-    [shop, B] = useState(query.get("shop") || sessionStorage.shop || ""),
-    [data, D] = useState<Row>(),
+  const [query] = useState(() => new URLSearchParams(location.search));
+  const [modal, set] = useState(""),
+    [locked, lock] = useState(false),
+    [pending, busy] = useState(false),
     [toast, T] = useState(""),
-    [pending, A] = useState(false);
+    [failure, F] = useState("");
+  const [shops, S] = useState<Row[]>([]),
+    [shop, B] = useState(""),
+    [data, D] = useState<Row>();
   const timer = useRef(0),
-    busy = useRef(false);
+    actor = useRef(""),
+    started = useRef(false);
   function notify(msg: string) {
     T(msg);
     clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => T(""), 3800);
+    timer.current = window.setTimeout(() => T(""), 4000);
   }
-  async function guarded(fn: () => Promise<any>) {
-    if (busy.current) return;
-    busy.current = true;
-    A(true);
+  function clear() {
+    actor.current = "";
+    D(undefined);
+    S([]);
+    B("");
+    F("");
+    localStorage.removeItem("stampup.role");
+    localStorage.removeItem("stampup.shop");
+  }
+  function home() {
+    clear();
+    set("");
+    nav("/", { replace: true });
+  }
+  async function logout() {
     try {
-      return await fn();
-    } catch (e: any) {
-      notify(e.message || String(e));
-    } finally {
-      busy.current = false;
-      A(false);
+      const { error } = await client().auth.signOut({ scope: "local" });
+      if (error) throw error;
+      home();
+    } catch (e) {
+      notify(explain(e));
     }
   }
-  async function api(
-    p: Row,
-    mobile = phone,
-    session = demo ? sessionStorage.demoSession : undefined,
-  ) {
-    let res;
-    if (import.meta.env.MODE === "pages-demo") {
-      try {
-        res = {
-          data: await (await import("./hosted")).request(mobile, p, session),
-        };
-      } catch (error) {
-        res = { error: error instanceof Error ? error.message : String(error) };
-      }
-    } else if (demo)
-      res = await (
-        await fetch("/__demo", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone: mobile, p, session }),
-        })
-      ).json();
-    else {
-      await auth();
-      res = await client.rpc("stampup", { p });
-    }
-    if (demo && res.error === "Please log in again" && p.action !== "logout") {
-      sessionStorage.removeItem("demoSession");
-      D(undefined);
-      enter(roles[path] ? path : "login");
-      nav("/");
-    }
-    if (res.data?.error) throw Error(res.data.error);
-    if (res.error) throw Error(res.error.message || res.error);
-    return res.data;
-  }
-  async function open(
-    role: string,
-    mobile = phone,
-    chosen = shop,
-    session?: string,
-  ) {
-    const list = await api({ action: "shops" }, mobile, session);
-    const options = list.filter(
-      (v: Row) => v.id && (role !== "owner" || v.owner),
-    );
-    if (role === "admin" ? !list.at(-1).admin : !options.length)
-      throw Error("No authorized salon or role");
+  async function open(role: Role, details?: Row, chosen?: string) {
+    const {
+      data: { session },
+    } = await client().auth.getSession();
+    if (!session) throw Error("Sign in again to continue.");
+    const uid = session.user.id;
+    actor.current = uid;
+    const list: Row[] = await api({ action: "shops" });
+    const options = list.filter((v) => v.id && (role !== "owner" || v.owner));
+    if (role === "admin" ? !list.at(-1)?.admin : !options.length)
+      throw Error(
+        role === "customer"
+          ? "No active salon yet. Contact the salon owner."
+          : "This account does not have access to that dashboard.",
+      );
+    const requested =
+      chosen || query.get("shop") || localStorage.getItem("stampup.shop");
     if (
       role === "customer" &&
       query.has("shop") &&
-      !options.some((i: Row) => i.id === query.get("shop"))
+      !options.some((i) => i.id === query.get("shop"))
     )
       throw Error("This salon is unavailable");
     const b =
       role === "admin"
-        ? ""
-        : options.find((i: Row) => i.id === chosen)?.id || options[0].id;
-    let result = await api(
-      { action: "read", shop: b || null, role },
-      mobile,
-      session,
-    );
-    if (hosted && role === "customer" && result.register) {
-      await api(
-        {
+        ? null
+        : options.find((i) => i.id === requested)?.id || options[0].id;
+    const base = { role, shop: b };
+    let result = await api({ ...base, action: "read" });
+    if (
+      result.register &&
+      details &&
+      (options.length === 1 || requested === b)
+    ) {
+      try {
+        await api({
+          ...base,
           action: "register",
-          shop: b,
-          role,
-          name: "Guest",
-          ref: query.get("ref") || "",
-        },
-        mobile,
-        session,
-      );
-      result = await api({ action: "read", shop: b, role }, mobile, session);
+          name: details.name.trim(),
+          phone: details.phone,
+          ref: details.ref?.trim(),
+        });
+        result = await api({ ...base, action: "read" });
+      } catch (e) {
+        result.details = details;
+        notify(explain(e));
+      }
     }
-    if (demo && session) {
-      if (sessionStorage.demoSession && phone)
-        await api({ action: "logout" }).catch(() => {});
-      sessionStorage.demoSession = session;
-    }
-    if (demo) sessionStorage.phone = mobile;
-    sessionStorage.shop = b;
-    P(mobile);
-    B(b);
+    if (result.register && details) result.details = details;
+    if (actor.current !== uid) return;
     S(options);
+    B(b || "");
     D({ ...result, loaded: role });
     set("");
-    O("");
+    F("");
+    localStorage.setItem("stampup.role", role);
+    if (b) localStorage.setItem("stampup.shop", b);
     nav("/" + role, { replace: true });
   }
   useEffect(() => {
-    if (path && roles[path] && data?.loaded !== path)
-      guarded(async () => {
-        if (
-          demo
-            ? !phone || !sessionStorage.demoSession
-            : !(await (await auth()).getSession()).data.session
-        ) {
+    if (!supabase) {
+      if (isRole(path)) nav("/");
+      return;
+    }
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (
+        event === "SIGNED_OUT" ||
+        (session && actor.current && actor.current !== session.user.id)
+      )
+        home();
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (!supabase || data?.loaded === path || (!path && started.current))
+      return;
+    started.current = true;
+    let cancelled = false;
+    async function restore() {
+      const {
+        data: { session },
+        error,
+      } = await client().auth.getSession();
+      if (cancelled) return;
+      if (error) throw error;
+      if (!session) {
+        if (isRole(path)) {
           set(path);
-          nav("/");
-          return;
-        }
-        await open(path);
-      }).finally(() => {});
+          nav("/", { replace: true });
+        } else if (query.has("shop")) set("signup");
+        return;
+      }
+      const last = localStorage.getItem("stampup.role");
+      const role = isRole(path)
+        ? path
+        : query.has("shop")
+          ? "customer"
+          : isRole(last)
+            ? last
+            : "customer";
+      await open(role);
+    }
+    busy(true);
+    restore()
+      .catch((e) => {
+        if (!cancelled) F(explain(e));
+      })
+      .finally(() => busy(false));
+    return () => {
+      cancelled = true;
+    };
   }, [path]);
   async function run(action: string, p: Row = {}, msg = "Saved") {
-    return guarded(async () => {
+    if (pending) return;
+    const uid = actor.current;
+    busy(true);
+    try {
       const base = { shop: shop || null, role: path };
       const result = await api({ ...base, ...p, action });
-      if (action !== "token")
-        D({ ...(await api({ ...base, action: "read" })), loaded: path });
+      if (action !== "token") {
+        const fresh = await api({ ...base, action: "read" });
+        if (uid === actor.current) D({ ...fresh, loaded: path });
+      }
       if (msg)
         notify(
           action === "claim" || action === "direct"
@@ -193,30 +206,15 @@ function App() {
             : msg,
         );
       return result;
-    });
+    } catch (e) {
+      notify(explain(e));
+    } finally {
+      busy(false);
+    }
   }
-  function enter(s: string) {
-    set(s);
-    O("");
-  }
-  function login(mobile: string, role: string) {
-    if (!demo) return;
-    const number = mobile
-      .trim()
-      .replace(/[ ()-]/g, "")
-      .replace(/^\+/, "");
-    if (!/^[1-9]\d{7,14}$/.test(number))
-      return notify("Enter a mobile number with country code");
-    set(role);
-    O(number);
-  }
-  const role = modal === "signup" ? "customer" : modal;
   const screen =
     data?.loaded !== path ? (
-      <div className="wrap">
-        {wait}
-        <a href={import.meta.env.BASE_URL}>Return to login</a>
-      </div>
+      wait
     ) : (
       <>
         <header>
@@ -226,9 +224,14 @@ function App() {
               <select
                 aria-label="Salon"
                 value={shop}
-                onChange={(e) =>
-                  guarded(() => open(path, phone, e.target.value))
-                }
+                onChange={(e) => {
+                  if (isRole(path)) {
+                    busy(true);
+                    open(path, undefined, e.target.value)
+                      .catch((e) => notify(explain(e)))
+                      .finally(() => busy(false));
+                  }
+                }}
               >
                 {shops.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -237,25 +240,9 @@ function App() {
                 ))}
               </select>
             )}
-            <div className="actions">
-              {demo && (
-                <button className="ghost" onClick={() => enter("demo")}>
-                  Demo
-                </button>
-              )}
-              <button
-                title="Log out"
-                className="plain"
-                onClick={async () => {
-                  if (!demo) await (await auth()).signOut();
-                  else await api({ action: "logout" }).catch(() => {});
-                  sessionStorage.clear();
-                  location.assign(import.meta.env.BASE_URL);
-                }}
-              >
-                <LogOut />
-              </button>
-            </div>
+            <button title="Log out" className="plain" onClick={logout}>
+              <LogOut />
+            </button>
           </nav>
         </header>
         <div className="wrap workspace">
@@ -263,12 +250,8 @@ function App() {
             <article className="max-w-lg mx-auto">
               <h3>Join {shops.find((s) => s.id === shop)?.name}</h3>
               <Form
-                fields={{
-                  name: "Full name",
-                  dob: "Birthday (optional)|date|?",
-                  ref: "Referral code (optional)|text|?",
-                }}
-                values={{ ref: query.get("ref") }}
+                fields={{ ...memberFields, dob: "Birthday (optional)|date|?" }}
+                values={data.details || { ref: query.get("ref") }}
                 label="Create membership"
                 submit={(p) => run("register", p, "Welcome to StampUp!")}
               />
@@ -276,7 +259,7 @@ function App() {
           ) : (
             <Suspense fallback={wait}>
               <Dashboard
-                key={path + shop + phone}
+                key={path + shop + actor.current}
                 {...{ data, run, notify, role: path }}
               />
             </Suspense>
@@ -287,142 +270,63 @@ function App() {
   return (
     <>
       <Routes>
-        <Route path="/" element={<Landing enter={enter} />} />
+        <Route path="/" element={<Landing enter={set} />} />
         {Object.keys(roles).map((k) => (
-          <Route key={k} path={"/" + k} element={path === k ? screen : null} />
+          <Route key={k} path={"/" + k} element={screen} />
         ))}
         <Route path="*" element={<a href={import.meta.env.BASE_URL}>Home</a>} />
       </Routes>
-      {modal && (
-        <div className="overlay" onClick={() => set("")}>
+      {(modal || failure) && (
+        <div
+          className="overlay"
+          onClick={() => {
+            if (!locked && !failure) set("");
+          }}
+        >
           <article
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
-              className="plain float-right"
-              aria-label="Close"
-              onClick={() => set("")}
-            >
-              <X />
-            </button>
-            <small>
-              STAMPUP {hosted ? "· BROWSER DEMO" : demo ? "· LOCAL DEMO" : ""}
-            </small>
-            <h3>
-              {modal === "demo"
-                ? "Explore as…"
-                : modal === "login"
-                  ? "Log in"
-                  : modal === "signup"
-                    ? "Get your card"
-                    : roles[role] + " login"}
-            </h3>
-            {["demo", "login"].includes(modal) ? (
-              Object.keys(roles).map((k, i) => (
-                <button
-                  className="w-full mt-3"
-                  key={k}
-                  onClick={() =>
-                    modal === "demo"
-                      ? login("91900000000" + (3 - i), k)
-                      : enter(k)
-                  }
-                >
-                  {roles[k]}
-                </button>
-              ))
-            ) : (
-              <>
-                {demo && !otp && modal !== "signup" && (
-                  <button
-                    onClick={() =>
-                      login(
-                        "91900000000" + (3 - Object.keys(roles).indexOf(role)),
-                        role,
-                      )
-                    }
-                  >
-                    Use demo {roles[role]}
-                  </button>
-                )}
-                {demo && otp && (
-                  <p>
-                    Demo mode · +{otp}
-                    <br />
-                    Enter <strong className="gold">123456</strong> to continue.
-                    No SMS will be sent.
-                  </p>
-                )}
-                {otp ? (
-                  <Form
-                    key="otp"
-                    fields={{ token: demo ? "Demo OTP" : "SMS code" }}
-                    label="Verify"
-                    submit={(p) =>
-                      guarded(async () => {
-                        if (demo) {
-                          const session = await api(
-                            { action: "verify-demo", token: p.token },
-                            otp,
-                          );
-                          return open(role, otp, shop, session);
-                        }
-                        const { error } = await (
-                          await auth()
-                        ).verifyOtp({
-                          phone: otp,
-                          token: p.token,
-                          type: "sms",
-                        });
-                        if (error) throw error;
-                        await open(role);
-                      })
-                    }
-                  />
-                ) : (
-                  <Form
-                    key={role}
-                    fields={{
-                      phone: "Mobile with country code, e.g. +919876543210|tel",
-                    }}
-                    label={demo && !hosted ? "Continue locally" : "Send OTP"}
-                    submit={(p) => {
-                      if (demo) return login(p.phone, role);
-                      guarded(async () => {
-                        const mobile = "+" + p.phone.replace(/\D/g, "");
-                        const { error } = await (
-                          await auth()
-                        ).signInWithOtp({ phone: mobile });
-                        if (error) throw error;
-                        O(mobile);
-                      });
-                    }}
-                  />
-                )}
-                {demo && otp ? (
-                  <button className="plain" onClick={() => O("")}>
-                    Change number
-                  </button>
-                ) : (
-                  <p>
-                    {demo
-                      ? hosted
-                        ? "Demo only. Use a fictional number. Data stays in this browser. No SMS will be sent."
-                        : "Use a new number to register without SMS."
-                      : "Use your verified mobile to sign in or recover access."}
-                  </p>
-                )}
-              </>
-            )}
-            {modal === "demo" && (
+            {!failure && (
               <button
-                className="plain gold mt-5"
-                onClick={() => enter("signup")}
+                disabled={locked}
+                className="plain float-right"
+                aria-label="Close"
+                onClick={() => set("")}
               >
-                Register new customer
+                <X />
               </button>
+            )}
+            <small>STAMPUP</small>
+            {failure ? (
+              <>
+                <p role="alert">{failure}</p>
+                <button onClick={logout}>Sign out</button>
+              </>
+            ) : modal === "login" ? (
+              <>
+                <h3>Log in</h3>
+                {Object.entries(roles).map(([k, label]) => (
+                  <button
+                    key={k}
+                    className="w-full mt-3"
+                    onClick={() => set(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </>
+            ) : (
+              (modal === "signup" || isRole(modal)) && (
+                <EmailLogin
+                  key={modal}
+                  mode={modal}
+                  referral={query.get("ref") || ""}
+                  lock={lock}
+                  complete={open}
+                />
+              )
             )}
           </article>
         </div>
