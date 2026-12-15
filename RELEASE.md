@@ -9,7 +9,7 @@
 
 ## Security gates before real data
 
-- [ ] Apply migration 003 to the existing StampUp project after backup. Verify anonymous and authenticated PostgREST roles cannot read private tables, write ledger entries or claim another membership. Test ownership revocation, email changes and salon deactivation. Review SECURITY DEFINER grants and schema privileges with a database administrator.
+- [ ] Run supabase/stampup_complete_setup.sql manually on the existing StampUp project after backup. Verify using supabase/verify_database.sql. Verify anonymous and authenticated PostgREST roles cannot read private tables, write ledger entries or claim another membership. Test ownership revocation, email changes and salon deactivation. Review SECURITY DEFINER grants and schema privileges with a database administrator.
 - [ ] Race real independent PostgreSQL sessions for the same claim, owner fallback, refund and redemption. PGlite serializes its single connection. Inspect ledger totals after disconnects and retries. Reconcile payments against receipts and recheck history before retrying an ambiguous network failure.
 - [ ] Configure OTP quotas, abuse protections and monitoring. The application limits audited actions including rejected QR attempts to 60 per actor per minute. This does not throttle every read, malformed request or Auth call. Add deployment-level request controls. Test recovery and expired sessions. Consider stronger authentication for privileged users.
 - [ ] Keep secrets outside Vite and source control. Review dependency advisories, browser security headers, logo hosting, CSP and data exports. Use HTTPS. Confirm access to a dedicated trusted project and separate staging data. Configure backups and run restore exercises.
@@ -20,7 +20,7 @@
 - [ ] Test real email delivery to an organization team member and then verify custom SMTP with an external inbox. Browser tests intercept Auth requests.
 - [ ] Test iOS Safari and Android Chrome camera permission, scanning printed and on-screen codes, saved card readability, install flow, browser refresh, photo loading and screen readers. Cross-origin logo hosting needs CORS permission for PNG export. Review the image license and replace sample branding as appropriate.
 - [ ] Check INR pricing, location, dates, cycle caps, milestone value, reversal exceptions and projected reward costs with the salon. Owner registration creates an unverified counter membership. Use customer self-registration when a referral code should be applied.
-- [ ] Analytics and audit views refresh on request. The audit view returns the latest 200 records. Add pagination, server aggregates and a fixed business timezone for larger or multi-region deployments. Billing, employee login, automatic first-visit discounts and background message scheduling are outside the current implementation.
+- [ ] Verify Realtime with two signed-in sessions and the manual refresh control. The audit view returns the latest 200 records. Add pagination, server aggregates and a fixed business timezone for larger or multi-region deployments. Billing, employee login, automatic first-visit discounts and background message scheduling are outside the current implementation.
 - [ ] Deploy only after approval. Smoke-test the published origin, cache updates, Auth redirects, deep links and printed QR. Plan rollback before taking real payments.
 
 ## Optional outbound integration

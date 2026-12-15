@@ -473,6 +473,7 @@ function Owner(props: Props) {
     [member, M] = useState(""),
     [service, S] = useState(""),
     [token, K] = useState(""),
+    [payment, setPayment] = useState(""),
     [scan, C] = useState(false),
     [amount, A] = useState(""),
     [until, U] = useState(0),
@@ -486,9 +487,17 @@ function Owner(props: Props) {
     const timer = setInterval(() => N(Date.now()), 500);
     return () => clearInterval(timer);
   }, [token]);
+  useEffect(() => {
+    if (
+      token &&
+      !sales.some((t: Row) => t.id === payment && t.status === "paid")
+    )
+      K("");
+  }, [token, payment, d.sales, member]);
   async function issue(id: string) {
     const code = await run("token", { member, id }, "");
     if (code) {
+      setPayment(id);
       K(code);
       U(Date.now() + 60000);
       N(Date.now());
@@ -759,6 +768,38 @@ function Owner(props: Props) {
                   </div>
                 </div>
               ))}
+              <h3>Badge history</h3>
+              <History
+                items={d.ledger
+                  .filter((v: Row) => v.member === member)
+                  .map(
+                    (v: Row) =>
+                      date(v.created_at) +
+                      " · " +
+                      v.kind +
+                      " · " +
+                      (v.delta > 0 ? "+" : "") +
+                      v.delta,
+                  )}
+              />
+              <h3>Referral history</h3>
+              <History
+                items={d.refs
+                  .filter((v: Row) => v.member === member)
+                  .map(
+                    (v: Row) =>
+                      date(v.created_at) +
+                      " · " +
+                      (v.payment ? "Successful · +" + v.bonus : "Pending"),
+                  )}
+              />
+              <h3>Redemptions</h3>
+              <History
+                items={d.redemptions
+                  .filter((v: Row) => v.member === member)
+                  .map((v: Row) => date(v.created_at) + " · " + v.prize)}
+              />
+              <h3>Reward history</h3>
               <History
                 items={d.rewards
                   .filter((i: Row) => i.member === member)
@@ -811,6 +852,8 @@ export default function Dashboard({
     "refs",
     "rewards",
     "logs",
+    "ledger",
+    "redemptions",
   ])
     d[key] ??= [];
   const Page =

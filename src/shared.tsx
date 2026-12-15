@@ -47,7 +47,9 @@ export async function download(id: string) {
   }
 }
 export function Card({ data }: { data?: Row }) {
-  const c = data?.members[0] ?? { name: "Nagaraju", code: "SAL001", badges: 3 },
+  const c = data
+      ? data.members[0]
+      : { name: "Your membership", code: "JOIN", badges: 0 },
     r = data?.rules ?? { goal: 5, prize: "Haircut" },
     shop = data?.salon;
   const ready = data?.rewards?.find(
@@ -77,8 +79,8 @@ export function Card({ data }: { data?: Row }) {
           {shop?.logo ? <img src={shop.logo} alt="" /> : <Scissors />}
         </div>
         <div className="grow">
-          <h3>{shop?.name || "Royal Hair Salon"}</h3>
-          <small>LOYALTY CARD</small>
+          <h3>{data ? shop.name : "StampUp"}</h3>
+          <small>{data ? "LOYALTY CARD" : "CARD PREVIEW"}</small>
         </div>
         <Crown className="gold" />
       </div>
@@ -106,7 +108,10 @@ export function Card({ data }: { data?: Row }) {
           })}
         </div>
         <div className="text-center">
-          <QR value={c.id || "StampUp sample membership"} size={94} />
+          <QR
+            value={data ? c.id : location.origin + import.meta.env.BASE_URL}
+            size={94}
+          />
           <div className="tiny">{c.code}</div>
         </div>
       </div>

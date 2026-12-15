@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests/workflow.mjs",
+    "test": "node --test tests/workflow.mjs tests/setup.mjs",
+    "sql:setup": "node supabase/build_setup.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test:browser": "node tests/browser.mjs && node tests/journey.mjs"
+    "test:browser": "node tests/browser.mjs && node tests/journey.mjs && node tests/persistence.mjs"
   },
   "type": "module",
   "dependencies": {

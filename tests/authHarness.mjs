@@ -2,8 +2,18 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { database } from "./database.mjs";
-export async function harness(width = 390, url = "http://127.0.0.1:5173/") {
-  const { db, call } = await database();
+import { createServer } from "vite";
+export async function harness(width = 390, url, shared) {
+  const { db, call } = shared || (await database());
+  const server = url
+    ? null
+    : await createServer({
+        server: { host: "127.0.0.1", port: 0, hmr: false },
+      });
+  if (server) {
+    await server.listen();
+    url = server.resolvedUrls.local[0];
+  }
   const browser = await chromium.launch({
     channel: process.env.BROWSER || "msedge",
   });
@@ -16,6 +26,7 @@ export async function harness(width = 390, url = "http://127.0.0.1:5173/") {
   page.on("pageerror", (e) => errors.push(e.message));
   const state = { requests: [], email: null, code: null, rate: false };
   const sessions = new Map();
+  await page.routeWebSocket(/wss:\/\/.*supabase\.co\//, (ws) => ws.close());
   await page.route("**/*", async (route) => {
     const request = route.request(),
       target = new URL(request.url()),
@@ -73,6 +84,7 @@ export async function harness(width = 390, url = "http://127.0.0.1:5173/") {
     }
     if (path === "/auth/v1/logout") return send({});
     if (path === "/rest/v1/rpc/stampup") {
+      if (state.dbError) return send({ message: "Database read failed" }, 400);
       const email = sessions.get(request.headers().authorization?.slice(7));
       if (!email) return send({ message: "Unauthorized" }, 401);
       try {
@@ -105,7 +117,8 @@ export async function harness(width = 390, url = "http://127.0.0.1:5173/") {
   }
   async function close() {
     await browser.close();
-    await db.close();
+    if (!shared) await db.close();
+    await server?.close();
     assert.deepEqual(errors, []);
   }
   return { page, url, state, click, field, enter, verify, logout, close };

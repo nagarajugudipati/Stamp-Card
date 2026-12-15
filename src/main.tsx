@@ -11,6 +11,7 @@ import { X, LogOut } from "lucide-react";
 import { Logo, Form, type Row } from "./shared";
 import { Landing } from "./Landing";
 import { EmailLogin, memberFields } from "./EmailLogin";
+import { useDashboardSync } from "./useDashboardSync";
 import { supabase, client, explain, isRole, roles, type Role } from "./auth";
 import "@fontsource-variable/manrope";
 import "@fontsource/playfair-display/600.css";
@@ -32,7 +33,7 @@ async function api(p: Row) {
 function App() {
   const nav = useNavigate(),
     path = useLocation().pathname.split("/")[1];
-  const [query] = useState(() => new URLSearchParams(location.search));
+  const query = new URLSearchParams(useLocation().search);
   const [modal, set] = useState(""),
     [locked, lock] = useState(false),
     [pending, busy] = useState(false),
@@ -55,8 +56,6 @@ function App() {
     S([]);
     B("");
     F("");
-    localStorage.removeItem("stampup.role");
-    localStorage.removeItem("stampup.shop");
   }
   function home() {
     clear();
@@ -72,7 +71,11 @@ function App() {
       notify(explain(e));
     }
   }
-  async function open(role: Role, details?: Row, chosen?: string) {
+  async function open(
+    requestedRole: Role | "auto",
+    details?: Row,
+    chosen?: string,
+  ) {
     const {
       data: { session },
     } = await client().auth.getSession();
@@ -80,6 +83,16 @@ function App() {
     const uid = session.user.id;
     actor.current = uid;
     const list: Row[] = await api({ action: "shops" });
+    const role: Role =
+      requestedRole !== "auto"
+        ? requestedRole
+        : list.some((v) => v.joined)
+          ? "customer"
+          : list.some((v) => v.owner)
+            ? "owner"
+            : list.at(-1)?.admin
+              ? "admin"
+              : "customer";
     const options = list.filter((v) => v.id && (role !== "owner" || v.owner));
     if (role === "admin" ? !list.at(-1)?.admin : !options.length)
       throw Error(
@@ -87,8 +100,7 @@ function App() {
           ? "No active salon yet. Contact the salon owner."
           : "This account does not have access to that dashboard.",
       );
-    const requested =
-      chosen || query.get("shop") || localStorage.getItem("stampup.shop");
+    const requested = chosen || query.get("shop");
     if (
       role === "customer" &&
       query.has("shop") &&
@@ -98,7 +110,9 @@ function App() {
     const b =
       role === "admin"
         ? null
-        : options.find((i) => i.id === requested)?.id || options[0].id;
+        : options.find((i) => i.id === requested)?.id ||
+          options.find((i) => i.joined)?.id ||
+          options[0].id;
     const base = { role, shop: b };
     let result = await api({ ...base, action: "read" });
     if (
@@ -127,9 +141,7 @@ function App() {
     D({ ...result, loaded: role });
     set("");
     F("");
-    localStorage.setItem("stampup.role", role);
-    if (b) localStorage.setItem("stampup.shop", b);
-    nav("/" + role, { replace: true });
+    nav("/" + role + (b ? "?shop=" + b : ""), { replace: true });
   }
   useEffect(() => {
     if (!supabase) {
@@ -166,14 +178,11 @@ function App() {
         } else if (query.has("shop")) set("signup");
         return;
       }
-      const last = localStorage.getItem("stampup.role");
       const role = isRole(path)
         ? path
         : query.has("shop")
           ? "customer"
-          : isRole(last)
-            ? last
-            : "customer";
+          : "auto";
       await open(role);
     }
     busy(true);
@@ -186,15 +195,28 @@ function App() {
       cancelled = true;
     };
   }, [path]);
+  const syncError = useDashboardSync(
+    actor.current,
+    data?.loaded === path && !data.register ? path : "",
+    shop,
+    pending,
+    () => api({ shop: shop || null, role: path, action: "read" }),
+    (fresh) => D({ ...fresh, loaded: path }),
+    (message) => {
+      D(undefined);
+      F(message);
+    },
+  );
   async function run(action: string, p: Row = {}, msg = "Saved") {
     if (pending) return;
     const uid = actor.current;
     busy(true);
     try {
       const base = { shop: shop || null, role: path };
-      const result = await api({ ...base, ...p, action });
+      const result = await api({ ...base, ...p, role: path, action });
       if (action !== "token") {
-        const fresh = await api({ ...base, action: "read" });
+        const fresh =
+          action === "read" ? result : await api({ ...base, action: "read" });
         if (uid === actor.current) D({ ...fresh, loaded: path });
       }
       if (msg)
@@ -246,6 +268,11 @@ function App() {
           </nav>
         </header>
         <div className="wrap workspace">
+          {syncError && (
+            <p role="alert" className="gold">
+              {syncError}
+            </p>
+          )}
           {data.register ? (
             <article className="max-w-lg mx-auto">
               <h3>Join {shops.find((s) => s.id === shop)?.name}</h3>

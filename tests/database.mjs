@@ -5,10 +5,10 @@ export const admin = "admin@example.test",
   customer = "member@example.test";
 const migration = (file) =>
   readFileSync("supabase/migrations/" + file + ".sql", "utf8");
-export async function database() {
+export async function database(sync = true) {
   const db = new PGlite();
   await db.exec(
-    `create role authenticated;create schema auth;
+    `create role anon;create role authenticated;create schema auth;
 create table auth.users(id uuid primary key default gen_random_uuid(),phone text unique,phone_confirmed_at timestamptz,email text unique,email_confirmed_at timestamptz default now());
 create function auth.uid() returns uuid language sql as $$ select current_setting('app.uid')::uuid $$;` +
       migration("001_stampup") +
@@ -78,6 +78,7 @@ create function auth.uid() returns uuid language sql as $$ select current_settin
     "update stamp.business_members set account=(select id from auth.users where email=$1),email=$1",
     [owner],
   );
+  if (sync) await db.exec(migration("004_dashboard_sync"));
   const migrated = await call(customer, {
     shop,
     action: "read",

@@ -1,10 +1,10 @@
 # StampUp · Supabase dashboard steps
 
-Use only [StampUp project vewjbykpeutrjigkhxvo](https://supabase.com/dashboard/project/vewjbykpeutrjigkhxvo). The live read-only inspection found migrations 001 and 002 in place, no Auth users, profiles, salons or memberships, and an eight-digit email code setting. No remote changes have been made.
+Use only [StampUp project vewjbykpeutrjigkhxvo](https://supabase.com/dashboard/project/vewjbykpeutrjigkhxvo). The existing installation uses email OTP, has an approved salon owner and already contains live records. Do not reapply earlier numbered migrations.
 
 ## 1. Upgrade the database
 
-In the [SQL Editor](https://supabase.com/dashboard/project/vewjbykpeutrjigkhxvo/sql/new), paste [003_email_identity.sql](supabase/migrations/003_email_identity.sql) in full and run once. Do not rerun the first two files. If applying via the CLI instead, use only the existing StampUp project and skip the manual SQL step. Do not run both methods. Dashboard queries are not recorded as CLI migrations.
+Follow the [manual SQL Editor checklist](supabase/SETUP.md). The setup does not change SMTP, OTP settings or email templates.
 
 The upgrade leaves the old membership UUIDs and histories intact. It accepts only confirmed email identities and links existing accounts by Auth UUID. Phone-only historical records stay unclaimed. If any such records exist by migration time, verify ownership independently and have an administrator explicitly associate the correct UUID. Do not match by phone. Browser-demo data is device-local, outside Supabase and has no verified identity.
 
@@ -22,9 +22,9 @@ With default Supabase mail, use an address listed in the project's organization 
 
 For public delivery, first verify your sending domain with your chosen SMTP service and publish its required DNS records. Go to **Authentication → Emails → SMTP Settings**, enable custom SMTP, set Sender name to StampUp, enter a verified sender address and the provider's SMTP host, port, username and SMTP password. Use the provider's supported TLS settings. Use 60 seconds as the minimum interval. Save, then review **Authentication → Rate Limits → Email** against your provider's quota. Test first with an external inbox you control. Provider fees may apply. Never put SMTP credentials in Vite, GitHub Pages or chat.
 
-## 4. Bootstrap the empty project
+## 4. Optional platform administrator provisioning
 
-Use the updated local app for the first test. Choose **Get my card** and verify the team member email intended for the platform administrator. Until there is an active salon, the message about no salon is expected. Confirm the identity and verified email in **Authentication → Users**. Copy only the verified admin's UUID, substitute it below and run in the SQL Editor. Expect exactly one returned UUID.
+Skip this section for normal owner or customer login. Only an authorized platform operator should assign admin access. Choose **Get my card** and verify the team member email intended for the platform administrator. Until there is an active salon, the message about no salon is expected. Confirm the identity and verified email in **Authentication → Users**. Copy only the verified admin's UUID, substitute it below and run in the SQL Editor. Expect exactly one returned UUID.
 
 ~~~sql
 insert into stamp.profiles(id,email,admin)

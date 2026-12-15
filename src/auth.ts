@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const supabase =
-  url && key
+  url === "https://vewjbykpeutrjigkhxvo.supabase.co" && key
     ? createClient(url, key, {
         auth: {
           persistSession: true,
@@ -15,7 +15,7 @@ export const supabase =
     : null;
 export function client() {
   if (!supabase)
-    throw Error("Supabase configuration missing. Contact the salon.");
+    throw Error("StampUp Supabase configuration missing or incorrect. Contact the salon.");
   return supabase;
 }
 export const roles = {

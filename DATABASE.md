@@ -3,6 +3,7 @@
 ~~~mermaid
 erDiagram
   AUTH_USERS ||--o| PROFILES : identifies
+  PROFILES ||--o| STAMPUP_CHANGES : refreshes
   PROFILES o|--o{ BUSINESS_MEMBERS : owns
   PROFILES o|--o{ CUSTOMER_MEMBERSHIPS : claims
   BUSINESSES ||--o{ BUSINESS_MEMBERS : approves
@@ -33,9 +34,11 @@ erDiagram
 
 ## Trust boundaries
 
-The private stamp schema uses RLS default-deny on every table. No direct client policies grant table access. The only application API is public.stampup(p jsonb), a security-definer function with a fixed search path and authenticated execute privilege. Its database owner needs access to auth.users and the private tables. Keep the schema out of the Data API exposed list. API roles must never own its objects.
+The private stamp schema uses RLS default-deny on every table. No direct client policies grant table access. The only business data API is public.stampup(p jsonb), a security-definer function with a fixed search path and authenticated execute privilege. Its database owner needs access to auth.users and the private tables. Keep the schema out of the Data API exposed list. API roles must never own its objects.
 
 The verified UUID identifies a profile. The RPC checks the confirmed email on auth.users. Approved owner invitations and unclaimed membership invitations bind once to a verified email. Subsequent lookups use UUIDs. Only trusted records grant administrator or owner access. Contact numbers grant no access. Unclaimed phone-only records require manual identity review.
+
+Clients can read only their own revision in public.stampup_changes. A transaction trigger changes that revision for affected accounts. Realtime events trigger a fresh authenticated RPC call. No badge, reward, customer details or payment status is accepted from the event.
 
 ## Lifecycle
 
